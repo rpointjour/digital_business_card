@@ -2,7 +2,7 @@
   "expo": {
     "name": "RJP Port",
     "slug": "rjp-dev",
-    "version": "1.0.15",
+    "version": "1.0.16",
     "newArchEnabled": false,
     "icon": "./assets/images/icon.png",
     "scheme": "rjpdev",
@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSContactsUsageDescription": "Save Roody's contact info directly to your phone."
       },
-      "buildNumber": "35"
+      "buildNumber": "36"
     },
     "android": {
       "package": "com.rjpdev.portfolio",
@@ -23,7 +23,7 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 24
+      "versionCode": 25
     },
     "web": {
       "bundler": "metro",

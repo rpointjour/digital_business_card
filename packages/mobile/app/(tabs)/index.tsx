@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  FlatList,
   Animated,
   LayoutAnimation,
   Platform,
@@ -20,10 +21,19 @@ import { Asset } from 'expo-asset'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { profile, socialLinks, skills } from '@rjp/shared'
-import type { Skill } from '@rjp/shared'
+import { profile, socialLinks, skills, projects } from '@rjp/shared'
+import type { Skill, Project } from '@rjp/shared'
 
 const profilePhoto = require('../../assets/profile.jpg')
+
+const PROJECT_CARD_WIDTH = 220
+
+const THUMBNAILS: Record<string, number> = {
+  'alexa_relay.jpg': require('../../assets/alexa_relay.jpg'),
+  'distance_reader.jpg': require('../../assets/distance_reader.jpg'),
+  'ble_relay.jpg': require('../../assets/ble_relay.jpg'),
+  'turtlebot3.jpg': require('../../assets/turtlebot3.jpg'),
+}
 
 const BG = '#08080a'
 const ACCENT = '#c9960c'
@@ -105,21 +115,24 @@ const STAT_DETAILS: Record<string, string> = {
   'Domains': 'From low-level embedded C to polished mobile and web apps — the full stack of bringing ideas to life.',
 }
 
-type QuickAccessTile = {
-  label: string
-  icon: IconName
-  route: '/chat' | '/projects'
-  params?: Record<string, string>
-}
-
-const QUICK_ACCESS_TILES: QuickAccessTile[] = [
-  { label: 'ChatRJP', icon: 'chatbubble-outline', route: '/chat' },
-  { label: 'Projects', icon: 'briefcase-outline', route: '/projects', params: { scrollTo: 'top' } },
-  { label: 'Feedback', icon: 'chatbubbles-outline', route: '/projects', params: { scrollTo: 'feedback' } },
-]
-
 function StatCard({ label, value }: { label: string; value: string }) {
   const [expanded, setExpanded] = useState(false)
+  const match = value.match(/^(\d+)(.*)$/)
+  const numeric = match ? parseInt(match[1], 10) : null
+  const suffix = match ? match[2] : ''
+  const [displayNum, setDisplayNum] = useState(0)
+  const countAnim = useRef(new Animated.Value(0)).current
+  const fadeAnim = useRef(new Animated.Value(numeric !== null ? 1 : 0)).current
+
+  useEffect(() => {
+    if (numeric !== null) {
+      const id = countAnim.addListener(({ value: v }) => setDisplayNum(Math.round(v)))
+      Animated.timing(countAnim, { toValue: numeric, duration: 800, useNativeDriver: false }).start()
+      return () => countAnim.removeListener(id)
+    }
+    Animated.timing(fadeAnim, { toValue: 1, duration: 500, useNativeDriver: true }).start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function toggle() {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
@@ -127,15 +140,35 @@ function StatCard({ label, value }: { label: string; value: string }) {
   }
 
   return (
-    <TouchableOpacity style={styles.statCard} onPress={toggle} activeOpacity={0.92}>
-      <View style={styles.statCardHeader}>
-        <Text style={styles.statValue}>{value}</Text>
-        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={MUTED} />
+    <Animated.View style={{ opacity: fadeAnim }}>
+      <TouchableOpacity style={styles.statCard} onPress={toggle} activeOpacity={0.92}>
+        <View style={styles.statCardHeader}>
+          <Text style={styles.statValue}>{numeric !== null ? `${displayNum}${suffix}` : value}</Text>
+          <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={MUTED} />
+        </View>
+        <Text style={styles.statLabel}>{label}</Text>
+        {expanded && STAT_DETAILS[label] && (
+          <Text style={styles.statDetail}>{STAT_DETAILS[label]}</Text>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
+  )
+}
+
+function ProjectCard({ project, onPress }: { project: Project; onPress: () => void }) {
+  const thumb = THUMBNAILS[project.thumbnail]
+  return (
+    <TouchableOpacity style={styles.projectCard} onPress={onPress} activeOpacity={0.85}>
+      {thumb && <Image source={thumb} style={styles.projectThumb} resizeMode="cover" />}
+      <Text style={styles.projectTitle} numberOfLines={1}>{project.title}</Text>
+      <Text style={styles.projectSubtitle} numberOfLines={1}>{project.subtitle}</Text>
+      <View style={styles.projectTagsRow}>
+        {project.techStack.slice(0, 2).map((tag) => (
+          <View key={tag} style={styles.projectTag}>
+            <Text style={styles.projectTagText}>{tag}</Text>
+          </View>
+        ))}
       </View>
-      <Text style={styles.statLabel}>{label}</Text>
-      {expanded && STAT_DETAILS[label] && (
-        <Text style={styles.statDetail}>{STAT_DETAILS[label]}</Text>
-      )}
     </TouchableOpacity>
   )
 }
@@ -206,6 +239,8 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [bioExpanded, setBioExpanded] = useState(false)
+  const latestEvent = events[0]
 
   async function handleSaveContact() {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
@@ -273,13 +308,12 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={ACCENT} />
         }
       >
-        <Text style={styles.sectionLabel}>01. RJP Portfolio</Text>
-        <Text style={styles.heading}>Welcome</Text>
+        <Text style={styles.sectionLabel}>{'> portfolio'}</Text>
+        <Text style={styles.heading}>{profile.name}</Text>
 
         <View style={styles.bioCard}>
           <Image source={profilePhoto} style={styles.photo} resizeMode="cover" />
           <View style={styles.bioText}>
-            <Text style={styles.name}>{profile.name}</Text>
             <View style={styles.rolesRow}>
               {profile.roles.slice(0, 2).map((role) => (
                 <View key={role} style={styles.roleChip}>
@@ -287,7 +321,29 @@ export default function HomeScreen() {
                 </View>
               ))}
             </View>
+            {latestEvent && (
+              <View style={styles.activeRow}>
+                <View style={styles.activeDot} />
+                <Text style={styles.activeText}>
+                  Active {timeAgo(latestEvent.createdAt)} on {latestEvent.repoName.split('/')[1] ?? latestEvent.repoName}
+                </Text>
+              </View>
+            )}
             <Text style={styles.summary}>{profile.summary}</Text>
+            {bioExpanded && profile.bio.map((paragraph) => (
+              <Text key={paragraph.slice(0, 16)} style={styles.bioParagraph}>{paragraph}</Text>
+            ))}
+            <TouchableOpacity
+              style={styles.readMoreBtn}
+              onPress={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+                setBioExpanded((e) => !e)
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.readMoreText}>{bioExpanded ? 'Show less ↑' : 'Read more ↓'}</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.saveBtn} onPress={handleSaveContact} activeOpacity={0.75}>
               <Ionicons name={saved ? 'checkmark-circle' : 'person-add-outline'} size={14} color={ACCENT} />
               <Text style={styles.saveBtnText}>{saved ? 'Saved!' : 'Save to Contacts'}</Text>
@@ -295,22 +351,24 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <View style={styles.tilesRow}>
-          {QUICK_ACCESS_TILES.map((tile) => (
-            <TouchableOpacity
-              key={tile.label}
-              style={styles.tile}
+        <FlatList
+          horizontal
+          data={projects}
+          keyExtractor={(project) => project.id}
+          showsHorizontalScrollIndicator={false}
+          snapToInterval={PROJECT_CARD_WIDTH + 12}
+          decelerationRate="fast"
+          contentContainerStyle={styles.projectsRow}
+          renderItem={({ item }) => (
+            <ProjectCard
+              project={item}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-                router.push(tile.params ? { pathname: tile.route, params: tile.params } : tile.route)
+                router.push({ pathname: '/project/[id]', params: { id: item.id } })
               }}
-              activeOpacity={0.75}
-            >
-              <Ionicons name={tile.icon} size={24} color={ACCENT} />
-              <Text style={styles.tileLabel}>{tile.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+            />
+          )}
+        />
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -340,18 +398,6 @@ export default function HomeScreen() {
           <ActivityIndicator size="small" color={ACCENT} style={styles.loadingSpinner} />
         )}
 
-        {repos.length > 0 && (
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="folder-outline" size={16} color={ACCENT} />
-              <Text style={styles.sectionHeading}>Repositories</Text>
-            </View>
-            {repos.map((repo) => (
-              <RepoCard key={repo.name} repo={repo} />
-            ))}
-          </View>
-        )}
-
         {events.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
@@ -363,6 +409,18 @@ export default function HomeScreen() {
                 <EventRow key={event.id} event={event} />
               ))}
             </View>
+          </View>
+        )}
+
+        {repos.length > 0 && (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="folder-outline" size={16} color={ACCENT} />
+              <Text style={styles.sectionHeading}>Repositories</Text>
+            </View>
+            {repos.map((repo) => (
+              <RepoCard key={repo.name} repo={repo} />
+            ))}
           </View>
         )}
       </ScrollView>
@@ -392,7 +450,6 @@ const styles = StyleSheet.create({
   },
   photo: { width: 64, height: 64, borderRadius: 14 },
   bioText: { flex: 1 },
-  name: { fontSize: 17, fontWeight: '700', color: '#ffffff', marginBottom: 6 },
   rolesRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   roleChip: {
     backgroundColor: 'rgba(255,255,255,0.06)',
@@ -401,7 +458,13 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   roleText: { fontSize: 10, color: ACCENT, fontWeight: '500' },
-  summary: { fontSize: 12, color: MUTED, lineHeight: 17, marginBottom: 10 },
+  activeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#3ecf6e' },
+  activeText: { fontSize: 11, color: MUTED },
+  summary: { fontSize: 12, color: MUTED, lineHeight: 17, marginBottom: 6 },
+  bioParagraph: { fontSize: 12, color: MUTED, lineHeight: 17, marginBottom: 6 },
+  readMoreBtn: { alignSelf: 'flex-start', marginBottom: 10 },
+  readMoreText: { fontSize: 11, color: ACCENT, fontWeight: '600' },
   saveBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -413,18 +476,26 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   saveBtnText: { fontSize: 11, color: ACCENT, fontWeight: '500' },
-  tilesRow: { flexDirection: 'row', gap: 12, marginTop: 20 },
-  tile: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 8,
+  projectsRow: { gap: 12, marginTop: 20 },
+  projectCard: {
+    width: PROJECT_CARD_WIDTH,
     backgroundColor: CARD_BG,
     borderWidth: 1,
     borderColor: BORDER,
     borderRadius: 16,
-    paddingVertical: 18,
+    padding: 12,
   },
-  tileLabel: { fontSize: 12, color: '#ffffff', fontWeight: '600' },
+  projectThumb: { width: '100%', height: 90, borderRadius: 10, marginBottom: 10 },
+  projectTitle: { fontSize: 14, fontWeight: '700', color: '#ffffff' },
+  projectSubtitle: { fontSize: 11, color: MUTED, marginTop: 2, marginBottom: 8 },
+  projectTagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  projectTag: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 100,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  projectTagText: { fontSize: 10, color: ACCENT, fontWeight: '500' },
   statsRow: { gap: 10 },
   statCard: {
     backgroundColor: CARD_BG,

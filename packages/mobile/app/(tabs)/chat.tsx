@@ -8,12 +8,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Animated,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import * as Haptics from 'expo-haptics'
-import { useRef, useState } from 'react'
+import * as Speech from 'expo-speech'
+import { useEffect, useRef, useState } from 'react'
 import { profile, projects, socialLinks } from '@rjp/shared'
 
 const BG = '#08080a'
@@ -55,11 +57,105 @@ const STARTER_PROMPTS = [
 
 const CHAT_API_URL = Constants.expoConfig?.extra?.chatApiUrl as string | undefined
 
+type OrbState = 'idle' | 'thinking' | 'speaking'
+
+function ChatOrb({ state }: { state: OrbState }) {
+  const pulse = useRef(new Animated.Value(1)).current
+  const flicker = useRef(new Animated.Value(1)).current
+  const ripple1 = useRef(new Animated.Value(0)).current
+  const ripple2 = useRef(new Animated.Value(0)).current
+
+  useEffect(() => {
+    pulse.setValue(1)
+    flicker.setValue(1)
+    ripple1.setValue(0)
+    ripple2.setValue(0)
+
+    let loop: Animated.CompositeAnimation | null = null
+    let staggerTimeout: ReturnType<typeof setTimeout> | null = null
+
+    if (state === 'idle') {
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, { toValue: 1.05, duration: 1500, useNativeDriver: true }),
+          Animated.timing(pulse, { toValue: 1, duration: 1500, useNativeDriver: true }),
+        ])
+      )
+      loop.start()
+    } else if (state === 'thinking') {
+      loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(flicker, { toValue: 0.6, duration: 300, useNativeDriver: true }),
+          Animated.timing(flicker, { toValue: 1, duration: 300, useNativeDriver: true }),
+        ])
+      )
+      loop.start()
+    } else {
+      const ring1Loop = Animated.loop(Animated.timing(ripple1, { toValue: 1, duration: 1200, useNativeDriver: true }))
+      const ring2Loop = Animated.loop(Animated.timing(ripple2, { toValue: 1, duration: 1200, useNativeDriver: true }))
+      ring1Loop.start()
+      staggerTimeout = setTimeout(() => ring2Loop.start(), 400)
+      loop = { stop: () => { ring1Loop.stop(); ring2Loop.stop() } } as Animated.CompositeAnimation
+    }
+
+    return () => {
+      loop?.stop()
+      if (staggerTimeout) clearTimeout(staggerTimeout)
+    }
+  }, [state])
+
+  const rippleStyle = (progress: Animated.Value) => ({
+    opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+    transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.8] }) }],
+  })
+
+  return (
+    <View style={styles.orbWrap}>
+      {state === 'speaking' && (
+        <>
+          <Animated.View style={[styles.orbRing, rippleStyle(ripple1)]} />
+          <Animated.View style={[styles.orbRing, rippleStyle(ripple2)]} />
+        </>
+      )}
+      <Animated.View
+        style={[
+          styles.orbOuter,
+          state === 'idle' && { transform: [{ scale: pulse }] },
+          state === 'thinking' && { opacity: flicker },
+        ]}
+      >
+        <View style={styles.orbMid}>
+          <View style={styles.orbCore} />
+        </View>
+      </Animated.View>
+    </View>
+  )
+}
+
 export default function ChatScreen() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [speakingIndex, setSpeakingIndex] = useState<number | null>(null)
   const listRef = useRef<FlatList>(null)
+  const orbState: OrbState = speakingIndex !== null ? 'speaking' : loading ? 'thinking' : 'idle'
+
+  useEffect(() => () => { Speech.stop() }, [])
+
+  function toggleSpeak(index: number, content: string) {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    Speech.stop()
+    if (speakingIndex === index) {
+      setSpeakingIndex(null)
+      return
+    }
+    setSpeakingIndex(index)
+    Speech.speak(content, {
+      onDone: () => setSpeakingIndex(null),
+      onStopped: () => setSpeakingIndex(null),
+      onError: () => setSpeakingIndex(null),
+    })
+  }
 
   async function sendMessage(text: string) {
     const trimmed = text.trim()
@@ -108,7 +204,10 @@ export default function ChatScreen() {
       >
         <View style={styles.header}>
           <Text style={styles.sectionLabel}>03. Chat</Text>
-          <Text style={styles.heading}>ChatRJP</Text>
+          <View style={styles.headingRow}>
+            <ChatOrb state={orbState} />
+            <Text style={styles.heading}>ChatRJP</Text>
+          </View>
         </View>
 
         <FlatList
@@ -136,7 +235,7 @@ export default function ChatScreen() {
               </View>
             </View>
           }
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
             <View
               style={[
                 styles.bubble,
@@ -146,6 +245,19 @@ export default function ChatScreen() {
               <Text style={[styles.bubbleText, item.role === 'user' && styles.bubbleTextUser]}>
                 {item.content}
               </Text>
+              {item.role === 'assistant' && (
+                <TouchableOpacity
+                  style={styles.speakBtn}
+                  onPress={() => toggleSpeak(index, item.content)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={speakingIndex === index ? 'volume-high' : 'volume-high-outline'}
+                    size={15}
+                    color={ACCENT}
+                  />
+                </TouchableOpacity>
+              )}
             </View>
           )}
           ListFooterComponent={
@@ -192,7 +304,34 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginBottom: 8,
   },
+  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heading: { fontSize: 28, fontWeight: '700', color: '#ffffff' },
+  orbWrap: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  orbOuter: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(201,150,12,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbMid: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(201,150,12,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbCore: { width: 14, height: 14, borderRadius: 7, backgroundColor: ACCENT },
+  orbRing: {
+    position: 'absolute',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: ACCENT,
+  },
   messageList: { paddingHorizontal: 24, paddingBottom: 16, maxWidth: 640, alignSelf: 'center', width: '100%', flexGrow: 1 },
   emptyState: { flex: 1, justifyContent: 'center', paddingTop: 40 },
   emptyText: { fontSize: 15, color: MUTED, lineHeight: 24, marginBottom: 20, textAlign: 'center' },
@@ -226,6 +365,7 @@ const styles = StyleSheet.create({
   bubbleLoading: { paddingVertical: 14, paddingHorizontal: 18 },
   bubbleText: { fontSize: 15, color: '#ffffff', lineHeight: 21 },
   bubbleTextUser: { color: BG, fontWeight: '500' },
+  speakBtn: { alignSelf: 'flex-start', marginTop: 8 },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
