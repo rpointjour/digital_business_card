@@ -44,7 +44,15 @@
       "expo-web-browser",
       "expo-contacts",
       "expo-secure-store",
-      "./plugins/withFollyCoroFix.js"
+      "./plugins/withFollyCoroFix.js",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ]
     ],
     "extra": {
       "router": {},

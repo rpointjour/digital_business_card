@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import * as Haptics from 'expo-haptics'
 import * as Speech from 'expo-speech'
+import { setAudioModeAsync } from 'expo-audio'
 import { useEffect, useRef, useState } from 'react'
 import { profile, projects, socialLinks } from '@rjp/shared'
 
@@ -25,6 +26,19 @@ const CARD_BG = 'rgba(255,255,255,0.05)'
 const BORDER = 'rgba(255,255,255,0.08)'
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string }
+
+// expo-speech exposes no gender field, so we match by name against known Apple
+// male voices — ordered by preference. "Fred" (the classic robotic 1990s-sounding
+// voice) is deliberately excluded.
+const MALE_VOICE_NAMES = ['Aaron', 'Evan', 'Tom', 'Daniel', 'Arthur', 'Oliver', 'Nathan', 'Gordon', 'Ryan']
+
+async function pickMaleVoice(): Promise<string | undefined> {
+  const voices = await Speech.getAvailableVoicesAsync()
+  const english = voices.filter((v) => v.language.toLowerCase().startsWith('en'))
+  const byQuality = (quality: Speech.VoiceQuality) =>
+    english.find((v) => v.quality === quality && MALE_VOICE_NAMES.some((name) => v.name.includes(name)))
+  return byQuality(Speech.VoiceQuality.Enhanced)?.identifier ?? byQuality(Speech.VoiceQuality.Default)?.identifier
+}
 
 const SYSTEM_PROMPT = `You are a portfolio assistant for ${profile.name}, an Embedded & ML Engineer.
 Answer visitor questions about his experience, skills, projects, and background.
@@ -138,9 +152,14 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(false)
   const [speakingIndex, setSpeakingIndex] = useState<number | null>(null)
   const listRef = useRef<FlatList>(null)
+  const voiceRef = useRef<string | undefined>(undefined)
   const orbState: OrbState = speakingIndex !== null ? 'speaking' : loading ? 'thinking' : 'idle'
 
-  useEffect(() => () => { Speech.stop() }, [])
+  useEffect(() => {
+    setAudioModeAsync({ playsInSilentMode: true })
+    pickMaleVoice().then((id) => { voiceRef.current = id })
+    return () => { Speech.stop() }
+  }, [])
 
   function toggleSpeak(index: number, content: string) {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
@@ -151,6 +170,7 @@ export default function ChatScreen() {
     }
     setSpeakingIndex(index)
     Speech.speak(content, {
+      voice: voiceRef.current,
       onDone: () => setSpeakingIndex(null),
       onStopped: () => setSpeakingIndex(null),
       onError: () => setSpeakingIndex(null),
