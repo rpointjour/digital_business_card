@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSContactsUsageDescription": "Save Roody's contact info directly to your phone."
       },
-      "buildNumber": "36"
+      "buildNumber": "38"
     },
     "android": {
       "package": "com.rjpdev.portfolio",
