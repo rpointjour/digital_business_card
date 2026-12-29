@@ -14,7 +14,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSContactsUsageDescription": "Save Roody's contact info directly to your phone."
       },
-      "buildNumber": "39"
+      "buildNumber": "40"
     },
     "android": {
       "package": "com.rjpdev.portfolio",
@@ -23,7 +23,7 @@
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 25
+      "versionCode": 29
     },
     "web": {
       "bundler": "metro",

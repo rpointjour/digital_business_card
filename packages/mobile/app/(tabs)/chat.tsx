@@ -27,16 +27,30 @@ const BORDER = 'rgba(255,255,255,0.08)'
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
-// expo-speech exposes no gender field, so we match by name against known Apple
-// male voices — ordered by preference. "Fred" (the classic robotic 1990s-sounding
-// voice) is deliberately excluded.
-const MALE_VOICE_NAMES = ['Aaron', 'Evan', 'Tom', 'Daniel', 'Arthur', 'Oliver', 'Nathan', 'Gordon', 'Ryan']
+// expo-speech exposes no gender field — match by name on iOS (Apple voices have
+// human names) and by identifier/name pattern on Android (Google TTS uses codes).
+const MALE_VOICE_NAMES_IOS = ['Aaron', 'Evan', 'Tom', 'Daniel', 'Arthur', 'Oliver', 'Nathan', 'Gordon', 'Ryan']
+// Google TTS male voice codes: tpc/tpd/tph/iol are typically male;
+// sfg (Standard Female Google) and tpf are female — avoid those.
+const MALE_CODES_ANDROID = ['tpc', 'tpd', 'tph', 'iol', 'male', '#male']
+const FEMALE_CODES_ANDROID = ['sfg', 'tpf', 'female']
 
 async function pickMaleVoice(): Promise<string | undefined> {
   const voices = await Speech.getAvailableVoicesAsync()
   const english = voices.filter((v) => v.language.toLowerCase().startsWith('en'))
+
+  if (Platform.OS === 'android') {
+    const id = (v: Speech.Voice) => (v.identifier + ' ' + v.name).toLowerCase()
+    const male = english.find((v) =>
+      MALE_CODES_ANDROID.some((p) => id(v).includes(p)) &&
+      !FEMALE_CODES_ANDROID.some((p) => id(v).includes(p))
+    )
+    // Fallback: last English voice — on Pixel devices female voices tend to be listed first
+    return male?.identifier ?? english[english.length - 1]?.identifier
+  }
+
   const byQuality = (quality: Speech.VoiceQuality) =>
-    english.find((v) => v.quality === quality && MALE_VOICE_NAMES.some((name) => v.name.includes(name)))
+    english.find((v) => v.quality === quality && MALE_VOICE_NAMES_IOS.some((name) => v.name.includes(name)))
   return byQuality(Speech.VoiceQuality.Enhanced)?.identifier ?? byQuality(Speech.VoiceQuality.Default)?.identifier
 }
 
@@ -171,6 +185,7 @@ export default function ChatScreen() {
     setSpeakingIndex(index)
     Speech.speak(content, {
       voice: voiceRef.current,
+      pitch: Platform.OS === 'android' ? 0.8 : 1.0,
       onDone: () => setSpeakingIndex(null),
       onStopped: () => setSpeakingIndex(null),
       onError: () => setSpeakingIndex(null),
